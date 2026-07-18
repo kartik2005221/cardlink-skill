@@ -1,87 +1,113 @@
-# Auto Card Link Syntax & Attribute Reference
+# Auto Card Link Syntax & Structural Guardrails
 
-This reference outlines the exact schema, formatting requirements, and edge cases for the `cardlink` code block provided by the [Auto Card Link Obsidian Plugin](https://github.com/nekoshita/obsidian-auto-card-link).
+This reference specifies the exact schema, auto-sanitization rules, fallback handling, and multi-URL batching patterns for the `cardlink` code block.
 
 ---
 
-## Code Block Format
+## Fenced Code Block Format
 
-A card link is defined using a `cardlink` fenced code block containing YAML-formatted key-value pairs:
+Every card link MUST be rendered inside a ` ```cardlink ` code block fence:
 
-```cardlink
+````cardlink
 url: https://example.com/article
 title: "Article Title Here"
-description: "Brief summary of the article."
+description: "Contextual summary connecting to [[Project Alpha]]."
 host: example.com
 favicon: https://example.com/favicon.ico
 image: https://example.com/og-image.jpg
-```
+````
 
 ---
 
-## Attribute Schema
+## Attribute Schema & Types
 
-| Attribute | Type | Required | Description |
+| Attribute | Type | Required | Description & Rules |
 | :--- | :--- | :--- | :--- |
-| `url` | String | **Yes** | Destination web URL opened upon clicking the card card. |
-| `title` | String | **Yes** | The primary title displayed on the link card. |
-| `description` | String | No | Secondary summary text displayed under the title. |
-| `host` | String | No | Hostname/domain name shown at the bottom of the card (e.g. `github.com`). |
-| `favicon` | String | No | URL to website favicon displayed next to host. |
-| `image` | String | No | Cover/thumbnail image URL or internal vault wikilink (e.g. `"[[thumb.png]]"`). |
+| `url` | String | **Yes** | Destination web URL opened when clicking the card. |
+| `title` | String | **Yes** | Primary headline. Must be double-quoted. |
+| `description` | String | No | AI-synthesized contextual summary. Supports `[[Wikilinks]]`. Must be double-quoted. |
+| `host` | String | No | Clean hostname domain (e.g. `github.com`). |
+| `favicon` | String | No | URL to favicon icon. |
+| `image` | String | No | Cover image URL or local vault wikilink `"[[banner.png]]"`. Must be double-quoted. |
 
 ---
 
-## Formatting & Quoting Rules
+## Strict Auto-Sanitization Engine
 
-### 1. Mandatory Quoting for Special Characters
-YAML requires strings with special characters (`:`, `#`, `[`, `]`, `{`, `}`, `"`, `'`, `?`, `-`) to be enclosed in quotes.
-- **Titles & Descriptions**: Always wrap titles and descriptions in double quotes:
-  ```yaml
-  title: "Obsidian: A Knowledge Base That Works on Local Markdown Files"
-  ```
-- **Internal Wikilinks**: If referencing a local image in your vault, double quotes are **strictly required**:
-  ```yaml
-  image: "[[assets/cover.jpg]]"
-  ```
-  *(Omitting quotes like `image: [[assets/cover.jpg]]` causes a YAML parser error).*
+Unescaped strings inside YAML code blocks break Obsidian's parser. Apply the following sanitization pipeline to every string before emitting YAML:
 
-### 2. Escaping Double Quotes Inside Strings
-If a title or description contains double quotes, escape them with a backslash `\"` or wrap the string in single quotes:
-```yaml
-title: "Introducing \"Auto Card Link\" for Obsidian"
-description: 'A plugin for creating "card-styled" links.'
+### 1. HTML Tag Removal
+Strip all HTML markup (`<p>`, `<div>`, `<span>`, `<a>`, `<b>`, `<i>`, etc.):
+```python
+# Strip raw HTML
+clean_text = re.sub(r'<[^>]+>', '', raw_text)
 ```
 
-### 3. Indentation & Spacing
-- Keep key-value pairs at root level inside the code block without leading indentation unless indented inside lists/callouts.
-- The plugin automatically handles converting tabs to spaces, but standard YAML 2-space formatting is best practice.
+### 2. Whitespace & Linebreak Normalization
+Collapse multiline text, tabs, and carriage returns into single space strings:
+```python
+clean_text = re.sub(r'[\r\n\t]+', ' ', clean_text)
+clean_text = re.sub(r'\s+', ' ', clean_text).strip()
+```
+
+### 3. Quote Escaping & Double-Quoting
+- Replace internal backslashes `\` with `\\`.
+- Replace internal double quotes `"` with `\"`.
+- Enclose the entire string in double quotes `""`.
+
+**Correct**:
+````cardlink
+url: https://example.com
+title: "Guide to \"Advanced Cardlinks\" in Obsidian"
+description: "Learn how to use \"cardlink\" blocks safely."
+````
+
+**Incorrect (Causes Parsing Crash)**:
+```cardlink
+url: https://example.com
+title: "Guide to "Advanced Cardlinks" in Obsidian"
+description: "Line 1
+Line 2 with <b>HTML</b>"
+```
+
+### 4. Wikilink Image Quoting
+When using a local vault image as a thumbnail, double quotes are **mandatory**:
+````cardlink
+image: "[[assets/thumbnails/guide-cover.png]]"
+````
 
 ---
 
-## Examples
+## Fallback Engine for Scraping Failures
 
-### 1. Standard Web Article Card
-```cardlink
+When HTTP fetching fails due to Cloudflare protection, 403 Forbidden, 405 Method Not Allowed, or network timeouts:
+
+1. Extract the clean domain host from the target URL.
+2. Generate a human-readable title from the URL slug.
+3. Emit a resilient minimal cardlink block without description or image:
+
+````cardlink
+url: https://protected-domain.com/research/paper-2026
+title: "Research Paper 2026 - Protected Domain"
+host: protected-domain.com
+````
+
+---
+
+## Multi-URL Batching Patterns
+
+When provided with a text wall or a list of multiple URLs, parse and output them sequentially as structured cards:
+
+````cardlink
 url: https://github.com/nekoshita/obsidian-auto-card-link
-title: "GitHub - nekoshita/obsidian-auto-card-link"
-description: "Automatically fetches metadata from a url and makes it as a card-styled link."
+title: "nekoshita/obsidian-auto-card-link"
+description: "Obsidian plugin for auto card links."
 host: github.com
-favicon: https://github.githubassets.com/favicons/favicon.png
-image: https://opengraph.githubassets.com/1/nekoshita/obsidian-auto-card-link
-```
+````
 
-### 2. Minimal Card (Required fields only)
-```cardlink
-url: https://community.obsidian.md
-title: "Obsidian Community Forum"
-```
-
-### 3. Card with Local Vault Image Thumbnail
-```cardlink
-url: https://obsidian.md/help
-title: "Obsidian Help & Documentation"
-description: "Official guides and reference materials."
+````cardlink
+url: https://obsidian.md/
+title: "Obsidian Knowledge Base"
+description: "Local Markdown note-taking platform."
 host: obsidian.md
-image: "[[attachments/obsidian-help-banner.png]]"
-```
+````
